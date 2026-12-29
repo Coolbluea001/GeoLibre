@@ -94,6 +94,30 @@ describe("createGraduatedClassBreaks", () => {
     );
   });
 
+  it("counts every feature in the natural breaks, not every distinct value", () => {
+    // Earthquakes by magnitude: there are many small ones and few large ones.
+    const magnitudes = [30, 24, 19, 15, 12, 10, 8, 6, 5, 4, 3, 2, 2, 1, 1, 1]
+      .flatMap((features, index) => Array<number>(features).fill((25 + index) / 10))
+      .concat([4.6, 5.3]);
+    // The classes of mapclassify's FisherJenks and of jenkspy.
+    assert.deepEqual(
+      createGraduatedClassBreaks(magnitudes, 4, "natural-breaks"),
+      [2.5, 2.8, 3.3, 4.6],
+    );
+    assert.deepEqual(
+      createGraduatedClassBreaks(magnitudes, 5, "natural-breaks"),
+      [2.5, 2.8, 3.1, 3.5, 4.6],
+    );
+  });
+
+  it("counts the features of values that the cap on natural breaks leaves out", () => {
+    // 3,000 distinct values, and as many features again with one of the first ten.
+    const values = Array.from({ length: 6000 }, (_, index) => (index < 3000 ? index : index % 10));
+    const [, upper] = createGraduatedClassBreaks(values, 2, "natural-breaks");
+    // The best split is at 1101. The cap keeps every third value as a break.
+    assert.ok(Math.abs(upper - 1101) <= 3, String(upper));
+  });
+
   it("returns strictly ascending breaks so MapLibre accepts the step expression", () => {
     // A sample with fewer distinct values than classes would otherwise repeat a
     // break, which MapLibre rejects ("input values in strictly ascending order").

@@ -411,12 +411,32 @@ function downsampleSortedValues(values: number[], maxSamples: number): number[] 
  * Jenks natural breaks: the class lower bounds that minimize the summed
  * within-class variance. Returns the sample minimum first, then the first value
  * of each subsequent class.
+ *
+ * Every feature counts, so a value that many features share weighs more than
+ * one that a single feature has.
  */
 function naturalClassBreaks(values: number[], count: number): number[] {
-  const unique = Array.from(new Set(values)).sort((a, b) => a - b);
+  const features = Float64Array.from(values).sort();
+  const unique = Array.from(
+    features.filter((value, index) => index === 0 || value !== features[index - 1]),
+  );
   // Cap the input so a large layer does not freeze the Style panel's UI thread.
   const sorted = downsampleSortedValues(unique, MAX_NATURAL_BREAK_SAMPLES);
   if (sorted.length <= count) return sorted;
+
+  // What the features from each kept value up to the next one add to a class,
+  // measured from the minimum: the offset of years or eastings, for example,
+  // would cost the sums of squares their precision.
+  const groups = sorted.map(() => ({ weight: 0, sum: 0, sumSquares: 0 }));
+  let groupIndex = 0;
+  for (const value of features) {
+    if (value >= sorted[groupIndex + 1]) groupIndex += 1;
+    const group = groups[groupIndex];
+    const offset = value - sorted[0];
+    group.weight += 1;
+    group.sum += offset;
+    group.sumSquares += offset * offset;
+  }
 
   const lowerClassLimits = Array.from({ length: sorted.length + 1 }, () =>
     Array(count + 1).fill(0),
@@ -437,10 +457,10 @@ function naturalClassBreaks(values: number[], count: number): number[] {
 
     for (let lowerIndex = 1; lowerIndex <= valueIndex; lowerIndex += 1) {
       const currentIndex = valueIndex - lowerIndex + 1;
-      const value = sorted[currentIndex - 1];
-      weight += 1;
-      sum += value;
-      sumSquares += value * value;
+      const group = groups[currentIndex - 1];
+      weight += group.weight;
+      sum += group.sum;
+      sumSquares += group.sumSquares;
       const variance = sumSquares - (sum * sum) / weight;
       const previousIndex = currentIndex - 1;
       if (previousIndex === 0) continue;

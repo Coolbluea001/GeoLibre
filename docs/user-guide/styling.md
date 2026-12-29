@@ -52,6 +52,7 @@ Nothing reaches the map until you click **Apply style type**, so you can adjust 
 
 The graduated schemes differ in where they put the class breaks:
 
+- **Natural breaks** (Jenks) puts the breaks where the values within a class differ the least. Every feature counts, so a value that many features share weighs more than a rare one.
 - **Standard deviation** centres classes one standard deviation wide on the mean, so it shows how far each feature is from average. An even class count puts a break on the mean; an odd count gives a middle class that straddles it. Breaks that would fall outside the data's range are dropped, so you can get fewer classes than you asked for. A diverging colormap suits it.
 - **Geometric interval** grows the breaks by a constant ratio from the smallest positive value to the maximum, which suits skewed data spanning orders of magnitude (population, income, concentrations). Zero and negative values fall into the first class; if no value is positive, it classifies by equal interval instead.
 - **Manual** is set for you as soon as you edit a class value, add a class, or remove one, so the method shown never claims to have produced breaks you typed. Choose it yourself to keep the current breaks while you edit them. Changing the class count, colormap, or attribute regenerates the breaks by equal interval.
