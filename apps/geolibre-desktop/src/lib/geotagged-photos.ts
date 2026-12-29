@@ -151,8 +151,12 @@ interface PhotoExif {
    * back as a number or a single-element byte array. */
   GPSAltitudeRef?: number | Uint8Array;
   GPSImgDirection?: number;
-  DateTimeOriginal?: Date | string;
-  CreateDate?: Date | string;
+  /** The camera's clock when the photo was taken, as `YYYY:MM:DD HH:MM:SS`. */
+  DateTimeOriginal?: string;
+  /** The offset of that clock from UTC, such as `+09:00`. Phones write it. */
+  OffsetTimeOriginal?: string;
+  CreateDate?: string;
+  OffsetTimeDigitized?: string;
   Make?: string;
   Model?: string;
 }
@@ -195,13 +199,20 @@ function roundTo(value: unknown, decimals: number): number | undefined {
   return Math.round(value * factor) / factor;
 }
 
-/** Normalize an EXIF date (a Date with `reviveValues`, or a raw string) to ISO. */
-function toIsoTimestamp(value: Date | string | undefined): string | undefined {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString();
-  }
-  if (typeof value === "string" && value.trim()) return value.trim();
-  return undefined;
+/**
+ * Write an EXIF date as ISO. EXIF has the camera's local time and keeps the
+ * offset from UTC in a tag of its own. Without that tag the time stays a local
+ * one: which zone it is in is not known, and the computer's own can be another.
+ */
+function toIsoTimestamp(dateTime: unknown, offset: unknown): string | undefined {
+  // A camera whose clock was never set writes blanks or zeros.
+  if (typeof dateTime !== "string" || !/[1-9]/.test(dateTime)) return undefined;
+  const text = dateTime.trim();
+  const parts = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(text);
+  if (!parts) return text;
+  const [, year, month, day, time] = parts;
+  const zone = typeof offset === "string" ? /^[+-]\d\d:\d\d/.exec(offset.trim()) : null;
+  return `${year}-${month}-${day}T${time}${zone?.[0] ?? ""}`;
 }
 
 /**
@@ -227,7 +238,9 @@ export function buildPhotoProperties(
   if (thumbnail) properties[PHOTO_PROPERTY] = thumbnail;
   if (fullResolution) properties[PHOTO_FULL_PROPERTY] = fullResolution;
 
-  const timestamp = toIsoTimestamp(exif.DateTimeOriginal ?? exif.CreateDate);
+  const timestamp =
+    toIsoTimestamp(exif.DateTimeOriginal, exif.OffsetTimeOriginal) ??
+    toIsoTimestamp(exif.CreateDate, exif.OffsetTimeDigitized);
   if (timestamp) properties.timestamp = timestamp;
 
   const rawAltitude = roundTo(exif.GPSAltitude, 2);
@@ -253,10 +266,10 @@ async function readPhotoExif(file: Blob): Promise<PhotoExif | null> {
     // parsed, not whenever a module that imports this one loads.
     const { default: exifr } = await import("exifr");
     // Default segment selection parses the TIFF block (IFD0 + EXIF + GPS), which
-    // yields Make/Model/DateTimeOriginal and the computed latitude/longitude;
-    // reviveValues turns EXIF dates into Date objects for toIsoTimestamp.
+    // yields Make/Model/DateTimeOriginal and the computed latitude/longitude.
+    // Dates stay text: reviveValues would read them in the computer's time zone.
     return (await exifr.parse(file, {
-      reviveValues: true,
+      reviveValues: false,
     })) as PhotoExif | null;
   } catch {
     // A corrupt or unsupported file shouldn't abort the rest of the batch.

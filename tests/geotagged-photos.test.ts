@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 
 import type { FeatureCollection, Point } from "geojson";
 import {
@@ -10,6 +10,7 @@ import {
   isPhotoDropFileName,
   isPhotoFileName,
   isValidLngLat,
+  loadGeotaggedPhotos,
   loadPhotosAtLocation,
   PHOTO_IMAGE_EXTENSIONS,
   relocatePhotoFeatures,
@@ -73,7 +74,8 @@ describe("buildPhotoProperties", () => {
         longitude: -122.4,
         GPSAltitude: 12.345,
         GPSImgDirection: 89.96,
-        DateTimeOriginal: new Date("2026-06-24T10:00:00.000Z"),
+        DateTimeOriginal: "2026:06:24 10:00:00",
+        OffsetTimeOriginal: "+09:00",
         Make: "Canon",
         Model: "EOS R5",
       },
@@ -81,7 +83,7 @@ describe("buildPhotoProperties", () => {
     );
     assert.equal(props.name, "IMG_0001.jpg");
     assert.equal(props[PHOTO_PROPERTY], "data:image/jpeg;base64,AAAA");
-    assert.equal(props.timestamp, "2026-06-24T10:00:00.000Z");
+    assert.equal(props.timestamp, "2026-06-24T10:00:00+09:00");
     assert.equal(props.altitude, 12.35);
     assert.equal(props.direction, 90);
     assert.equal(props.camera, "Canon EOS R5");
@@ -125,8 +127,18 @@ describe("buildPhotoProperties", () => {
       { latitude: 1, longitude: 2, CreateDate: "2026:01:02 03:04:05", Make: "Sony" },
       null,
     );
-    assert.equal(props.timestamp, "2026:01:02 03:04:05");
+    assert.equal(props.timestamp, "2026-01-02T03:04:05");
     assert.equal(props.camera, "Sony");
+  });
+
+  it("leaves out the date of a camera whose clock was not set", () => {
+    for (const unset of ["0000:00:00 00:00:00", "    :  :     :  :  "]) {
+      const exif = { latitude: 1, longitude: 2, DateTimeOriginal: unset };
+      assert.ok(!("timestamp" in buildPhotoProperties("c.jpg", exif, null)), unset);
+      const digitized = { CreateDate: "2026:01:02 03:04:05", OffsetTimeDigitized: "-05:00" };
+      const props = buildPhotoProperties("c.jpg", { ...exif, ...digitized }, null);
+      assert.equal(props.timestamp, "2026-01-02T03:04:05-05:00");
+    }
   });
 
   it("negates altitude when the GPS altitude ref marks below sea level", () => {
@@ -158,6 +170,91 @@ describe("buildPhotoProperties", () => {
       null,
     );
     assert.equal(props.camera, "Canon EOS R5");
+  });
+});
+
+/**
+ * A TIFF file that holds nothing but the EXIF tags of a photo taken in Tokyo.
+ *
+ * @param offset - The camera's offset from UTC, or null for a camera without one.
+ */
+function photoFile(offset: string | null): File {
+  const text = (value: string) => [...new TextEncoder().encode(`${value}\0`)];
+  const numbers = (...values: number[]) => [
+    ...new Uint8Array(new Uint32Array(values.flatMap((value) => [value, 1])).buffer),
+  ];
+  type Tag = [tag: number, type: number, count: number, bytes: number[]];
+  const ascii = (tag: number, value: string): Tag => [tag, 2, value.length + 1, text(value)];
+  const directories: Tag[][] = [
+    [ascii(0x9003, "2024:05:01 14:00:05"), ...(offset ? [ascii(0x9011, offset)] : [])],
+    [ascii(1, "N"), [2, 5, 3, numbers(35, 39, 31)], ascii(3, "E"), [4, 5, 3, numbers(139, 44, 43)]],
+  ];
+  const view = new DataView(new ArrayBuffer(400));
+  view.setUint32(0, 0x49492a00); // "II*", little endian
+  view.setUint32(4, 8, true);
+  let end = 8 + 2 + 12 * directories.length + 4;
+  view.setUint16(8, directories.length, true);
+  directories.forEach((tags, index) => {
+    // Tag 0x8769 points to the EXIF directory and 0x8825 to the GPS one.
+    const pointer = 10 + 12 * index;
+    view.setUint16(pointer, index === 0 ? 0x8769 : 0x8825, true);
+    view.setUint16(pointer + 2, 4, true);
+    view.setUint32(pointer + 4, 1, true);
+    view.setUint32(pointer + 8, end, true);
+    let entry = end + 2;
+    view.setUint16(end, tags.length, true);
+    end += 2 + 12 * tags.length + 4;
+    for (const [tag, type, count, bytes] of tags) {
+      view.setUint16(entry, tag, true);
+      view.setUint16(entry + 2, type, true);
+      view.setUint32(entry + 4, count, true);
+      const at = bytes.length > 4 ? end : entry + 8;
+      if (bytes.length > 4) {
+        view.setUint32(entry + 8, end, true);
+        end += bytes.length + (bytes.length % 2);
+      }
+      bytes.forEach((byte, position) => view.setUint8(at + position, byte));
+      entry += 12;
+    }
+  });
+  return new File([view.buffer], "tokyo.tif");
+}
+
+describe("loadGeotaggedPhotos", () => {
+  const timeZone = process.env.TZ;
+  const reader = Object.getOwnPropertyDescriptor(globalThis, "FileReader");
+  afterEach(() => {
+    if (timeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = timeZone;
+    if (reader) Object.defineProperty(globalThis, "FileReader", reader);
+    else Reflect.deleteProperty(globalThis, "FileReader");
+  });
+
+  it("keeps the time of the camera on a computer in any time zone", async () => {
+    // exifr reads a Blob with FileReader, which Node doesn't have.
+    class Reader {
+      result: ArrayBuffer | null = null;
+      onloadend: (() => void) | null = null;
+      readAsArrayBuffer(blob: Blob) {
+        void blob.arrayBuffer().then((buffer) => {
+          this.result = buffer;
+          this.onloadend?.();
+        });
+      }
+    }
+    Object.defineProperty(globalThis, "FileReader", { configurable: true, value: Reader });
+    for (const zone of ["America/Toronto", "UTC", "Asia/Tokyo"]) {
+      process.env.TZ = zone;
+      const { featureCollection } = await loadGeotaggedPhotos([
+        photoFile("+09:00"),
+        photoFile(null),
+      ]);
+      assert.deepEqual(
+        featureCollection.features.map((feature) => feature.properties?.timestamp),
+        ["2024-05-01T14:00:05+09:00", "2024-05-01T14:00:05"],
+        zone,
+      );
+    }
   });
 });
 
