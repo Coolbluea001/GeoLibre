@@ -1,5 +1,10 @@
 import type { Feature, FeatureCollection, Geometry, Position } from "geojson";
-import { getActiveMeanRadiusMeters } from "@geolibre/core/worker-safe";
+import {
+  geodesicDestination,
+  geodesicDistance,
+  geodesicInverse,
+  geodesicLength,
+} from "@geolibre/core/geodesic";
 
 /**
  * Geometry for precision digitizing (#3530): COGO traverses (vertices placed
@@ -99,8 +104,8 @@ export function formatQuadrantBearing(azimuth: number): string {
 }
 
 /**
- * The point `distance` metres from `from` along the great circle leaving at
- * `azimuth` (the same spherical model as `@turf/destination`).
+ * The point `distance` metres from `from` along the geodesic leaving at
+ * `azimuth`, on the active body's ellipsoid like the Measure tool.
  *
  * @param from - Start `[lng, lat]`.
  * @param azimuth - Degrees clockwise from north.
@@ -108,44 +113,17 @@ export function formatQuadrantBearing(azimuth: number): string {
  * @returns The destination `[lng, lat]`.
  */
 export function destinationPoint(from: Position, azimuth: number, distance: number): Position {
-  const toRad = Math.PI / 180;
-  const lat1 = from[1] * toRad;
-  const lng1 = from[0] * toRad;
-  const theta = azimuth * toRad;
-  const delta = distance / getActiveMeanRadiusMeters();
-  const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(delta) + Math.cos(lat1) * Math.sin(delta) * Math.cos(theta),
-  );
-  const lng2 =
-    lng1 +
-    Math.atan2(
-      Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
-      Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2),
-    );
-  const lng = ((((lng2 / toRad + 540) % 360) + 360) % 360) - 180;
-  return [lng, lat2 / toRad];
+  return geodesicDestination(from, distance, azimuth);
 }
 
-/** Great-circle distance in metres (haversine) on the active body. */
+/** Geodesic distance in metres on the active body. */
 export function distanceMeters(a: Position, b: Position): number {
-  const toRad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * toRad;
-  const dLng = (b[0] - a[0]) * toRad;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.sin(dLng / 2) ** 2;
-  return 2 * getActiveMeanRadiusMeters() * Math.asin(Math.min(1, Math.sqrt(h)));
+  return geodesicDistance(a, b);
 }
 
-/** Initial great-circle azimuth from `a` to `b`, in [0, 360). */
+/** Initial geodesic azimuth from `a` to `b`, in [0, 360). */
 export function azimuthBetween(a: Position, b: Position): number {
-  const toRad = Math.PI / 180;
-  const lat1 = a[1] * toRad;
-  const lat2 = b[1] * toRad;
-  const dLng = (b[0] - a[0]) * toRad;
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  return (((Math.atan2(y, x) / toRad) % 360) + 360) % 360;
+  return (geodesicInverse(a, b).initialAzimuth + 360) % 360;
 }
 
 /** One COGO leg: a course and a length. */
@@ -321,12 +299,6 @@ function pointAt(path: Position[], location: PathLocation): Position {
   return [a[0] + location.t * (b[0] - a[0]), a[1] + location.t * (b[1] - a[1])];
 }
 
-function pathLength(points: Position[]): number {
-  let total = 0;
-  for (let i = 0; i + 1 < points.length; i++) total += distanceMeters(points[i], points[i + 1]);
-  return total;
-}
-
 function withoutRepeats(points: Position[]): Position[] {
   const out: Position[] = [];
   for (const p of points) {
@@ -396,7 +368,7 @@ export function tracePath(
   }
   const ahead = forward(s, e);
   const behind = forward(e, s).reverse();
-  const aheadShorter = pathLength(ahead) <= pathLength(behind);
+  const aheadShorter = geodesicLength(ahead) <= geodesicLength(behind);
   return aheadShorter !== longWay ? ahead : behind;
 }
 

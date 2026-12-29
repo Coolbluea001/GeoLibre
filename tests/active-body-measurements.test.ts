@@ -93,7 +93,7 @@ describe("measurements on the Moon", () => {
 
 it("keeps the measurements on Earth", () => {
   setActiveEllipsoidId("earth");
-  near(distanceMeters([10, 0], [10, 1]), 111_195);
+  near(distanceMeters([10, 0], [10, 1]), 110_574);
   near(computeCellAreasSqm([0, -0.5, 1, 0.5], 100, 100)[50], 1_230_907);
   assert.equal(briefingRadiusForViewport(null, 10), Math.round(40_000_000 / 2 ** 13));
   const [, south, , north] = radiusToBounds([10, 0], 1500);

@@ -117,7 +117,7 @@ To remove a hole from a polygon, pick **Delete Ring** in the GeoEditor toolbar a
 **COGO and trace** builds a line or polygon from survey-style input. Open it from the command palette (**COGO and trace digitizing**) or right-click the map → **Quick analysis → Start a COGO traverse here**.
 
 - **Pick start** places the first vertex; **Add points** adds vertices by clicking. Clicks snap to vertices and edges of visible vector layers within the snapping tolerance.
-- **Bearing** and **Distance** add a leg from the last vertex. A bearing is an azimuth in degrees (`135.5`, `135°30'`, `135 30 00`) or a quadrant bearing (`S44°30'E`, `N 12 30 W`). Distances can be entered in metres, kilometres, feet, US survey feet, or miles, and legs follow the great circle.
+- **Bearing** and **Distance** add a leg from the last vertex. A bearing is an azimuth in degrees (`135.5`, `135°30'`, `135 30 00`) or a quadrant bearing (`S44°30'E`, `N 12 30 W`). Distances can be entered in metres, kilometres, feet, US survey feet, or miles. Legs are laid out on the ellipsoid, so they have the same length in the Measure tool.
 - **Trace** follows an existing feature: click its edge where the trace should start, then click the same edge where it should end. On a ring the shorter way round is traced; tick **Trace the long way round a ring** for the other way.
 - The panel shows the vertex count, the total length, the last leg as a quadrant bearing, and for a polygon the length of the closing edge (a quick misclosure check). **Undo last step** removes a whole leg or trace.
 - **Add to editor** hands the shape to the GeoEditor as a new sketch, where it stays editable; **Save as layer** adds it as a new layer.

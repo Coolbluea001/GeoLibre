@@ -69,6 +69,23 @@ describe("COGO traverse", () => {
     close(azimuthBetween([10, 20], north), 0, 1e-9);
   });
 
+  it("lays legs out on the ellipsoid, like the Measure tool", () => {
+    // 1 km from [-97.7, 30.3], from pyproj's Geod(ellps="WGS84").
+    const expected: [azimuth: number, lng: number, lat: number][] = [
+      [0, -97.7, 30.309020582146207],
+      [45, -97.69264874048444, 30.30637830963229],
+      [90, -97.68960442208422, 30.299999587127626],
+      [225.5, -97.7074141749551, 30.29367717297303],
+    ];
+    for (const [azimuth, lng, lat] of expected) {
+      const end = destinationPoint([-97.7, 30.3], azimuth, 1000);
+      close(end[0], lng, 1e-12);
+      close(end[1], lat, 1e-12);
+      close(distanceMeters([-97.7, 30.3], end), 1000, 1e-6);
+      close(azimuthBetween([-97.7, 30.3], end), azimuth, 1e-6);
+    }
+  });
+
   it("closes a square traverse", () => {
     const vertices = traverse(
       [-122.4, 37.8],
@@ -80,7 +97,7 @@ describe("COGO traverse", () => {
       ],
     );
     assert.equal(vertices.length, 5);
-    // Great-circle legs on the sphere leave a tiny convergence misclosure
+    // Meridians converge, so the geodesic legs leave a tiny misclosure
     // (about 2 mm for a 100 m square at this latitude), never more than 1 cm.
     assert.ok(misclosure(vertices) < 1e-2, String(misclosure(vertices)));
     assert.ok(misclosure(vertices) > 0);
